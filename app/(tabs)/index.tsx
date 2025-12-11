@@ -1,98 +1,196 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { DeviceListItem } from "@/components/ble/DeviceListItem";
+import { ErrorBanner } from "@/components/ble/ErrorBanner";
+import { PlatformNotSupported } from "@/components/ble/PlatformNotSupported";
+import { ThemedText } from "@/components/ThemedText";
+import { ThemedView } from "@/components/ThemedView";
+import { useBLEContext } from "@/context/ble";
+import { useBLEPermissions } from "@/hooks/useBlePermissions";
+import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+export default function ScannerScreen() {
+  const router = useRouter();
+  const { hasPermission, requestPermission, permissionStatus } =
+    useBLEPermissions();
+  const {
+    devices,
+    connectedDevice,
+    scanState,
+    error,
+    startScan,
+    stopScan,
+    connectToDevice,
+    clearError,
+  } = useBLEContext();
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-export default function HomeScreen() {
+  useEffect(() => {
+    if (permissionStatus === "checking") {
+      return;
+    }
+    if (!hasPermission) {
+      requestPermission();
+    }
+  }, [hasPermission, permissionStatus, requestPermission]);
+
+  if (Platform.OS === "web") {
+    return <PlatformNotSupported />;
+  }
+
+  const handleScanToggle = async () => {
+    if (scanState === "scanning") {
+      await stopScan();
+    } else {
+      await startScan();
+    }
+  };
+
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    await startScan();
+    setIsRefreshing(false);
+  };
+
+  const handleDevicePress = async (deviceId: string) => {
+    await connectToDevice(deviceId);
+    router.push("/(tabs)/explore");
+  };
+
+  const sortedDevices = [...devices].sort((a, b) => b.rssi - a.rssi);
+
+  const renderEmpty = () => {
+    if (scanState === "scanning") {
+      return (
+        <ThemedView style={styles.emptyContainer}>
+          <ActivityIndicator size="large" color="#0a7ea4" />
+          <ThemedText style={styles.emptyText}>
+            Scanning for devices...
+          </ThemedText>
+        </ThemedView>
+      );
+    }
+
+    return (
+      <ThemedView style={styles.emptyContainer}>
+        <ThemedText style={styles.emptyText}>
+          No devices found. Tap \&quot;Start Scan\&quot; to search for BLE
+          devices.
+        </ThemedText>
+      </ThemedView>
+    );
+  };
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <ThemedView style={styles.container}>
+      <ErrorBanner error={error} onDismiss={clearError} />
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
+      <ThemedView style={styles.header}>
+        <ThemedText type="title">BLE Scanner</ThemedText>
+        <Pressable
+          style={[
+            styles.scanButton,
+            scanState === "scanning" && styles.scanButtonActive,
+          ]}
+          onPress={handleScanToggle}
+          disabled={!hasPermission}
+        >
+          {scanState === "scanning" ? (
+            <View style={styles.scanningContainer}>
+              <ActivityIndicator size="small" color="#fff" />
+              <Text style={styles.buttonText}>Scanning...</Text>
+            </View>
+          ) : (
+            <Text style={styles.buttonText}>Start Scan</Text>
+          )}
+        </Pressable>
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+
+      <FlatList
+        data={sortedDevices}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <DeviceListItem
+            device={item}
+            onPress={() => handleDevicePress(item.id)}
+            isConnected={connectedDevice?.id === item.id}
+          />
+        )}
+        ListEmptyComponent={renderEmpty}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            enabled={hasPermission}
+          />
+        }
+        contentContainerStyle={
+          sortedDevices.length === 0 ? styles.emptyList : styles.list
+        }
+      />
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  container: {
+    flex: 1,
+  },
+  header: {
+    padding: 16,
+    gap: 12,
+  },
+  scanButton: {
+    backgroundColor: "#0a7ea4",
+    padding: 12,
+    borderRadius: 8,
+    alignItems: "center",
+  },
+  scanButtonActive: {
+    backgroundColor: "#ff6b6b",
+  },
+  scanningContainer: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  buttonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "600",
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  list: {
+    paddingBottom: 16,
+  },
+  emptyList: {
+    flex: 1,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  emptyTitle: {
+    marginBottom: 12,
+  },
+  emptyText: {
+    textAlign: "center",
+    marginBottom: 16,
+  },
+  permissionButton: {
+    backgroundColor: "#0a7ea4",
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 8,
   },
 });
